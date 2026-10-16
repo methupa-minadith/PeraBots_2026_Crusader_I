@@ -47,10 +47,14 @@ right_speed = 3.0
 # Controller parameters
 MAX_SPEED = 6.0
 BASE_SPEED = 3.0
-KP = 0.005           # proportional gain: wheel speed change per unit of imbalance
+KP = 0.007           # proportional gain: wheel speed change per unit of imbalance
 NOISE_FLOOR = 5.0     # ignore readings below this (~15 cm with the extended table)
 FRONT_MAX = 200.0     # front reading at which forward speed is mostly cut
 BIAS = 20.0           # forces a turn when the obstacle is dead ahead (error ~ 0)
+KD = 0.01
+ALPHA = 0.16         # Derivative gain: Dampens the oscillation
+last_error = 0.0      # Stores the previous loop's error
+smoothed_error = 0.0  # Stores the filtered error history
 
 def clamp(v, lo, hi):
     return max(lo, min(hi, v))
@@ -63,9 +67,15 @@ while robot.step(timestep) != -1:
     reading_rf = rf_dist_sensor.getValue()
     reading_lf = lf_dist_sensor.getValue()
 
-    error = reading_rf - reading_lf
+    raw_error = reading_rf - reading_lf
 
-    correction = KP*error
+    smoothed_error = (ALPHA * raw_error) + ((1.0 - ALPHA) * smoothed_error)
+
+    # 1. Calculate the Derivative (rate of change)
+    derivative = smoothed_error - last_error
+    last_error = smoothed_error
+
+    correction = KP*smoothed_error + KD*derivative
 
     l_speed = BASE_SPEED + correction
     r_speed = BASE_SPEED - correction
@@ -75,8 +85,8 @@ while robot.step(timestep) != -1:
             l_speed = MAX_SPEED
             r_speed = -MAX_SPEED
         else:
-            l_speed = MAX_SPEED
-            r_speed = -MAX_SPEED
+            l_speed = -MAX_SPEED
+            r_speed = MAX_SPEED
 
     l_speed = clamp(l_speed,-MAX_SPEED,MAX_SPEED)
     r_speed = clamp(r_speed,-MAX_SPEED,MAX_SPEED)
