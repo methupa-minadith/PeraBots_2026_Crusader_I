@@ -16,8 +16,8 @@ WorldInfo {
   basicTimeStep 16
 }
 Viewpoint {
-  orientation -0.5663583437979804 -0.17141393399637456 0.8061361483287391 3.5526741943720737
-  position 2.3783902238281756 0.436160128377752 0.8728825547692217
+  orientation -0.2816797851677551 -0.2029935261763162 0.9377900228507193 4.1988564238109305
+  position 2.8247845471834645 1.9263940321702828 1.3343926883160453
 }
 TexturedBackground {
   texture "empty_office"
@@ -35,12 +35,25 @@ Arena {
 Obstacles {
 }
 TwoWheelRobot {
-  translation 2.33164 0.149784 -7.57706e-05
-  rotation 0 0 1 3.14
+  hidden position_0_0 1.7650839877386443e-12
+  hidden position_0_1 1.7652363841438661e-12
+  translation 2.3316399985989533 0.14978400000324266 -2.727743893154999e-05
+  rotation 6.184993079156224e-05 -9.301309535960105e-08 0.9999999980872888 3.140000000026598
   name "team_robot_template"
   controller "main_controller"
   bodyColor 1 0.55 0
   extensionSlot [
+    Camera {
+      translation 0 0 0.025
+      rotation 0.5773489358556708 0.5773509358554485 -0.5773509358554485 2.0944
+      children [
+        Shape {
+          geometry Box {
+            size 0.01 0.01 0.01
+          }
+        }
+      ]
+    }
     DistanceSensor {
       translation 0.04 1.92174e-06 0.04
       rotation 0.9999999999961711 2.39744999999082e-09 2.767309999989404e-06 1.5707
