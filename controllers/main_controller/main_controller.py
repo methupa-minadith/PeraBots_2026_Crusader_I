@@ -1,31 +1,38 @@
 """
 main_controller.py
 
-The simplest possible starter controller for TwoWheelRobot.
-It does NOT try to avoid walls - it just drives around randomly and will
-bump into whatever is in its way. Both LEDs are also switched on so you
-can visually confirm they work. This is meant purely as a placeholder /
-example for teams to build on and edit themselves.
 
-File placement:
-  controllers/main_controller/main_controller.py
-(folder name and file name must match exactly)
 """
 
 from controller import Robot
-import random
 
-TIME_STEP = 64
-MAX_SPEED = 6.0
+
+
 
 robot = Robot()
+timestep = int(robot.getBasicTimeStep())
 
 left_motor = robot.getDevice('left_wheel_motor')
 right_motor = robot.getDevice('right_wheel_motor')
+
 left_motor.setPosition(float('inf'))
 right_motor.setPosition(float('inf'))
+
 left_motor.setVelocity(0.0)
 right_motor.setVelocity(0.0)
+
+f_dist_sensor = robot.getDevice("distance_sensor_1")
+r_dist_sensor = robot.getDevice("distance_sensor_2")
+rf_dist_sensor = robot.getDevice("distance_sensor_3")
+l_dist_sensor = robot.getDevice("distance_sensor_4")
+lf_dist_sensor = robot.getDevice("distance_sensor_5")
+
+f_dist_sensor.enable(timestep)
+r_dist_sensor.enable(timestep)
+rf_dist_sensor.enable(timestep)
+l_dist_sensor.enable(timestep)
+lf_dist_sensor.enable(timestep)
+
 
 # --- LED test: turn both on and leave them on the whole time ---
 led_blue = robot.getDevice('led_blue')
@@ -33,30 +40,48 @@ led_green = robot.getDevice('led_green')
 led_blue.set(1)
 led_green.set(1)
 
-# how many simulation steps to keep doing the current action before
-# picking a new random one
-steps_left = 0
-left_speed = MAX_SPEED
-right_speed = MAX_SPEED
 
-while robot.step(TIME_STEP) != -1:
-    if steps_left <= 0:
-        # pick a new random action: mostly drive forward, sometimes turn
-        action = random.choice(['forward', 'forward', 'forward', 'turn_left', 'turn_right'])
+left_speed = 3.0
+right_speed = 3.0
 
-        if action == 'forward':
-            left_speed = MAX_SPEED
-            right_speed = MAX_SPEED
-            steps_left = random.randint(20, 60)   # keep going straight a while
-        elif action == 'turn_left':
-            left_speed = -MAX_SPEED * 0.5
-            right_speed = MAX_SPEED * 0.5
-            steps_left = random.randint(5, 15)
-        else:  # turn_right
-            left_speed = MAX_SPEED * 0.5
-            right_speed = -MAX_SPEED * 0.5
-            steps_left = random.randint(5, 15)
+# Controller parameters
+MAX_SPEED = 6.0
+BASE_SPEED = 3.0
+KP = 0.005           # proportional gain: wheel speed change per unit of imbalance
+NOISE_FLOOR = 5.0     # ignore readings below this (~15 cm with the extended table)
+FRONT_MAX = 200.0     # front reading at which forward speed is mostly cut
+BIAS = 20.0           # forces a turn when the obstacle is dead ahead (error ~ 0)
 
-    left_motor.setVelocity(left_speed)
-    right_motor.setVelocity(right_speed)
-    steps_left -= 1
+def clamp(v, lo, hi):
+    return max(lo, min(hi, v))
+
+
+
+
+while robot.step(timestep) != -1:
+    reading_f = f_dist_sensor.getValue()
+    reading_rf = rf_dist_sensor.getValue()
+    reading_lf = lf_dist_sensor.getValue()
+
+    error = reading_rf - reading_lf
+
+    correction = KP*error
+
+    l_speed = BASE_SPEED + correction
+    r_speed = BASE_SPEED - correction
+
+    if reading_f < 200:
+        if reading_lf<reading_rf:
+            l_speed = MAX_SPEED
+            r_speed = -MAX_SPEED
+        else:
+            l_speed = MAX_SPEED
+            r_speed = -MAX_SPEED
+
+    l_speed = clamp(l_speed,-MAX_SPEED,MAX_SPEED)
+    r_speed = clamp(r_speed,-MAX_SPEED,MAX_SPEED)
+
+    left_motor.setVelocity(l_speed)
+    right_motor.setVelocity(r_speed)
+
+    print(f"front : {reading_f} right : {reading_rf} left : {reading_lf}")
