@@ -1,19 +1,18 @@
 """
 main_controller.py
 
-
 """
 
 from controller import Robot
+#Importing helper modules
 from maze_map import MazeMap, walls_from_sensors
 from motion import Motion, SimulationEnded
-
-
+from nav_s1 import ObstacleNavigator, NORTH_YAW
 
 robot = Robot()
 timestep = int(robot.getBasicTimeStep())
 
-# --- Define FSM States ---
+# --- FSM States ---
 STATE_OBSTACLE_AVOIDANCE = 0
 STATE_MAZE_EXPLORE = 1
 STATE_END_CELL = 2
@@ -21,6 +20,7 @@ STATE_END_CELL = 2
 # Set initial state
 current_state = STATE_OBSTACLE_AVOIDANCE
 
+#Initialize motors, distance sensors and camera
 left_motor = robot.getDevice('left_wheel_motor')
 right_motor = robot.getDevice('right_wheel_motor')
 
@@ -48,41 +48,26 @@ cam_width = camera.getWidth()
 cam_height= camera.getHeight()
 CAMERA_FORWARD = 0.00   # m: how far ahead of the robot centre the camera is (its x translation)
 
-# --- Wheel encoders: already part of TwoWheelRobot.proto ---
+# --- Initialize wheel encoders ---
 left_encoder = robot.getDevice("left_wheel_sensor")
 right_encoder = robot.getDevice("right_wheel_sensor")
 left_encoder.enable(timestep)
 right_encoder.enable(timestep)
 
-# --- InertialUnit (strongly recommended: add one named "imu" in the extension slot) ---
+# --- Initialize the inertialUnit ---
 imu = robot.getDevice("imu")
-if imu is not None:
-    imu.enable(timestep)
+imu.enable(timestep)
 
-# Yaw (rad) the IMU reads when the robot points along the maze's NORTH axis
-# (the entrance corridor direction).  Leave None to take whatever heading the
-# robot has after entering.  To find it: pause the simulator with the robot
-# aligned in the entrance corridor and print imu.getRollPitchYaw()[2].
-NORTH_YAW = None
-
-# --- LED test: turn both on and leave them on the whole time ---
+# --- Initialize LEDs ---
 led_blue = robot.getDevice('led_blue')
 led_green = robot.getDevice('led_green')
 led_blue.set(0)
 led_green.set(0)
 
 
-# Controller parameters
+# --- Section 1 navigator ---
+nav = ObstacleNavigator(dt=timestep / 1000.0)
 MAX_SPEED = 6.0
-BASE_SPEED = 3.0
-KP = 0.007           # proportional gain: wheel speed change per unit of imbalance
-NOISE_FLOOR = 5.0     # ignore readings below this (~15 cm with the extended table)
-FRONT_MAX = 200.0     # front reading at which forward speed is mostly cut
-BIAS = 20.0           # forces a turn when the obstacle is dead ahead (error ~ 0)
-KD = 0.01             # Derivative gain: Dampens the oscillation
-ALPHA = 0.16         
-last_error = 0.0      # Stores the previous loop's error
-smoothed_error = 0.0  # Stores the filtered error history
 
 # --- Floor classes ---
 FLOOR_UNKNOWN = "UNKNOWN"
@@ -93,8 +78,8 @@ FLOOR_BLUE = "BLUE"
 FLOOR_GREEN = "GREEN"
 
 # --- Entrance detection parameters ---
-ENTRANCE_CONFIRM_STEPS = 5     # consecutive DARK frames needed (debounce)   # set True to also require walls on both sides
-MAZE_WALL_GAP = 190        # raw value (~9.5 cm); a centred robot in a cell reads ~180
+ENTRANCE_CONFIRM_STEPS = 5     # consecutive DARK frames needed (debounce)
+MAZE_WALL_GAP = 300            # raw; both side walls must be closer than ~15 cm
 dark_count = 0
 last_floor = None
 
@@ -104,8 +89,8 @@ motion = None
 def clamp(v, lo, hi):
     return max(lo, min(hi, v))
 
+#Returns the average RGB (0-255) over the central part of the camera image
 def read_floor_rgb():
-    """Average RGB (0-255) over the central part of the camera image."""
     img = camera.getImage()
     if img is None:
         return None
@@ -122,8 +107,8 @@ def read_floor_rgb():
         return None
     return (r / n, g / n, b / n)
 
+#Classify the floor accoeding to average rgb values
 def classify_floor(rgb):
-    """Thresholds are first guesses: print the RGB values and tune them."""
     if rgb is None:
         return FLOOR_UNKNOWN
     r, g, b = rgb
@@ -139,39 +124,44 @@ def classify_floor(rgb):
         return FLOOR_DARK
     return FLOOR_UNKNOWN
 
+#Detect the maze entrance to switch the state of the robot to maze explore
 def maze_entrance_detected(floor, reading_r, reading_l):
-    """True once the floor has been DARK for several consecutive timesteps."""
+    """True once the floor has been DARK for several consecutive timesteps, the
+    walls are close on both sides and the navigator says we are at the gate."""
     global dark_count
     if floor == FLOOR_DARK:
         dark_count += 1
     else:
         dark_count = 0
-    if dark_count < ENTRANCE_CONFIRM_STEPS or (reading_r > MAZE_WALL_GAP or reading_l > MAZE_WALL_GAP):
+    #Fallback if the camera never says DARK
+    if nav.gate_passed():
+        return True
+    if dark_count < ENTRANCE_CONFIRM_STEPS or not nav.near_gate():
         return False
-    return True
+    return reading_r < MAZE_WALL_GAP and reading_l < MAZE_WALL_GAP
 
 def stop_motors():
     left_motor.setVelocity(0.0)
     right_motor.setVelocity(0.0)
 
+#Lights the led relevant to majority colour
 def show_majority():
     colour = maze.majority()
     blue, green = maze.counts()
     print(f"End cell reached. blue={blue} green={green} majority={colour}")
     led_blue.set(1 if colour == "BLUE" else 0)
     led_green.set(1 if colour == "GREEN" else 0)
-    # A tie leaves both LEDs off.
+    #A tie leaves both LEDs off.
 
 def end_cell_detected():
     return False
 
+#Converts the raw lookupTable value to centimeters
 def get_distance_cm(sensor_value):
-    """Converts the raw lookupTable value to centimeters."""
     return sensor_value / 20.0
 
-# Example usage inside your while loop:
-# raw_val = f_dist_sensor.getValue()
-# dist_cm = get_distance_cm(raw_val)
+robot.step(timestep)
+print(f"start yaw = {imu.getRollPitchYaw()[2]:.3f} rad (expected about +-3.14 when facing -x)")
 
 try:
     while robot.step(timestep) != -1:
@@ -184,57 +174,31 @@ try:
         rgb = read_floor_rgb()
         floor = classify_floor(rgb)
 
-        # Print only when the floor class changes (avoids flooding the console)
+        #Print the floor class only when it changes
         if floor != last_floor:
             print(f"floor -> {floor}  rgb={rgb}")
             last_floor = floor
 
         if current_state == STATE_OBSTACLE_AVOIDANCE:
-            # Example condition: If the 90-degree sensors detect continuous, 
-            # parallel walls at an exact distance, trigger the transition.
             if maze_entrance_detected(floor,reading_r,reading_l): 
                 print("Transitioning to Section 2: Maze Exploration")
                 stop_motors()
                 maze = MazeMap()
                 motion = Motion(robot, timestep, left_motor, right_motor,
                                     f_dist_sensor, r_dist_sensor, l_dist_sensor,
-                                    rf_dist_sensor, lf_dist_sensor, imu=imu,
-                                    left_encoder=left_encoder, right_encoder=right_encoder)
+                                    rf_dist_sensor, lf_dist_sensor, imu,
+                                    left_encoder, right_encoder)
                 motion.enter_maze(camera_forward_offset=CAMERA_FORWARD, north_yaw=NORTH_YAW)
                 current_state = STATE_MAZE_EXPLORE
                 continue
 
-            raw_error = reading_rf - reading_lf
+            l_speed, r_speed = nav.update(reading_f, reading_r, reading_rf, reading_l, reading_lf,
+                                          left_encoder.getValue(), right_encoder.getValue(),
+                                          imu.getRollPitchYaw()[2])
+            left_motor.setVelocity(clamp(l_speed, -MAX_SPEED, MAX_SPEED))
+            right_motor.setVelocity(clamp(r_speed, -MAX_SPEED, MAX_SPEED))
 
-            smoothed_error = (ALPHA * raw_error) + ((1.0 - ALPHA) * smoothed_error)
-
-            # 1. Calculate the Derivative (rate of change)
-            derivative = smoothed_error - last_error
-            last_error = smoothed_error
-
-            correction = KP*smoothed_error + KD*derivative
-
-            l_speed = BASE_SPEED + correction
-            r_speed = BASE_SPEED - correction
-
-            if reading_f < 200:
-                if reading_lf<reading_rf:
-                    l_speed = MAX_SPEED
-                    r_speed = -MAX_SPEED
-                else:
-                    l_speed = -MAX_SPEED
-                    r_speed = MAX_SPEED
-
-            l_speed = clamp(l_speed,-MAX_SPEED,MAX_SPEED)
-            r_speed = clamp(r_speed,-MAX_SPEED,MAX_SPEED)
-
-            left_motor.setVelocity(l_speed)
-            right_motor.setVelocity(r_speed)
-            
-            
         elif current_state == STATE_MAZE_EXPLORE:
-            # `floor` already tells you BLUE / GREEN / RED tiles under the camera.
-            # The robot is at rest in the centre of a cell here.
             front_wall, left_wall, right_wall = walls_from_sensors(reading_f, reading_l, reading_r)
             maze.observe(front_wall, left_wall, right_wall, floor)
             status, actions = maze.plan_next()
@@ -242,13 +206,10 @@ try:
 
             if status == "ARRIVED":
                 current_state = STATE_END_CELL
-                stop_motors()
-                show_majority()
+            #Fallback if red end cell was not found
             elif status == "NO_END":
                 print("Whole maze explored but no red end cell was seen.")
                 current_state = STATE_END_CELL
-                stop_motors()
-                show_majority()
             else:
                 for a in actions:
                     motion.execute(a)
@@ -256,5 +217,6 @@ try:
 
         elif current_state == STATE_END_CELL:
             stop_motors()
+            show_majority()
 except SimulationEnded:
     pass

@@ -1,36 +1,9 @@
 """
-maze_map.py  --  place this file inside controllers/main_controller/
-
-Grid map + frontier exploration + shortest path for the 9 x 4 maze.
-
 Coordinates
 -----------
 A cell is (col, row).  col = 0..8 (left -> right), row = 0..3 where row 0 is the
-row you ENTER the maze from (bottom row in the Webots view).  Directions are
-fixed compass directions in the maze frame:
+row the robot enter the maze from.
 
-    NORTH = row + 1,  EAST = col + 1,  SOUTH = row - 1,  WEST = col - 1
-
-The default start is cell (0, 0) facing NORTH (bottom-left corner, entering
-from Section 1).  Change `start` / `heading` if your entrance differs.
-
-How the controller should use it
---------------------------------
-    maze = MazeMap()                        # when the maze entrance is detected
-
-    # every time the robot is centred in a NEW cell:
-    f, l, r = walls_from_sensors(reading_f, reading_l, reading_r)
-    maze.observe(f, l, r, floor)            # floor: "BLUE"/"GREEN"/"RED"/other
-    status, actions = maze.plan_next()
-
-    # status: "EXPLORE"  -> run `actions`, then observe + plan_next() again
-    #         "GOTO_END" -> run `actions` (shortest path to the red cell)
-    #         "ARRIVED"  -> stop, light maze.majority() LED
-    #         "NO_END"   -> whole maze explored but no red cell was seen
-    #
-    # actions is a list of "L", "R", "B" (turn 90 left / 90 right / 180) and "F"
-    # (drive forward exactly one cell).  After the robot really performs each
-    # action, call maze.apply(action) so the map's pose stays in sync.
 """
 
 from collections import deque
@@ -38,15 +11,11 @@ from collections import deque
 NORTH, EAST, SOUTH, WEST = 0, 1, 2, 3
 DELTA = {NORTH: (0, 1), EAST: (1, 0), SOUTH: (0, -1), WEST: (-1, 0)}
 
-# A wall is "present" if the sensor reads under ~15 cm (raw 300). A centred robot
-# reads ~9 cm (raw ~180) on the sides and ~8 cm (raw ~160) at the front when there
-# is a wall, and more than ~30 cm when the cell is open.
+#The raw sensor value under which the robot recognizes a wall
 WALL_RAW_THRESHOLD = 300.0
 
-
+#Return booleans indicating walls' existence through sensor readings
 def walls_from_sensors(raw_front, raw_left, raw_right, threshold=WALL_RAW_THRESHOLD):
-    """Convert raw distance readings to (front_wall, left_wall, right_wall).
-    Only call this when the robot is centred in the cell and aligned with it."""
     return raw_front < threshold, raw_left < threshold, raw_right < threshold
 
 
@@ -57,15 +26,14 @@ class MazeMap:
         self.start = start
         self.pos = start
         self.heading = heading
-        self.end_weight = end_weight   # how strongly to prefer targets near the end cell
+        self.end_weight = end_weight   # tells how strongly to prefer targets near the end cell
 
         self.wall = {}        # (cell, direction) -> True (wall) / False (open); absent = unknown
         self.visited = set()
         self.tiles = {}       # cell -> "BLUE" / "GREEN"
         self.end_cell = None
 
-        # The outer boundary is known from the rulebook (fixed arena size), which is
-        # not hard-coding the maze: it says nothing about interior walls.
+        # Setting the walls in the outer boundary which is already known
         for c in range(cols):
             self._set_wall((c, 0), SOUTH, True)
             self._set_wall((c, rows - 1), NORTH, True)
@@ -73,27 +41,27 @@ class MazeMap:
             self._set_wall((0, r), WEST, True)
             self._set_wall((cols - 1, r), EAST, True)
 
-    # ------------------------------------------------------------------ helpers
+    # ------------------------------------------------------------------
+    #Identifies if a given cell is inside the bounds of the maze
     def in_bounds(self, cell):
         return 0 <= cell[0] < self.cols and 0 <= cell[1] < self.rows
 
+    #Return the neighbouring cell for a given cell in the given direction
     def neighbor(self, cell, d):
         dx, dy = DELTA[d]
         return (cell[0] + dx, cell[1] + dy)
-
+    
+    #Sets a wall on the edge of the cell in the given direction and mirrors it on the neighbouring cell's side
     def _set_wall(self, cell, d, value):
-        """Set a wall on one edge, mirrored on the neighbouring cell's side."""
         value = bool(value)
         self.wall[(cell, d)] = value
         nb = self.neighbor(cell, d)
         if self.in_bounds(nb):
             self.wall[(nb, (d + 2) % 4)] = value
 
-    # ------------------------------------------------------------- observation
+    # -------------------------------------------------------------
+    #Record the walls (relative to the robot) and the floor colour(if it is blue or green) of the current cell
     def observe(self, front, left, right, floor=None):
-        """Record the walls (relative to the robot) and floor colour of the
-        current cell. If a later reading disagrees with an earlier one, the
-        newer reading wins."""
         h = self.heading
         self._set_wall(self.pos, h, front)
         self._set_wall(self.pos, (h - 1) % 4, left)
@@ -102,16 +70,19 @@ class MazeMap:
 
         if floor in ("BLUE", "GREEN"):
             self.tiles[self.pos] = floor
+        #Record the end cell if found
         elif floor == "RED" and self.pos != self.start:
             # The red tile at the start belongs to the transition zone, not the end cell.
             self.end_cell = self.pos
 
-    # ------------------------------------------------------------- tile counts
+    # -------------------------------------------------------------
+    #Return the blue and green tile counts from the tiles dictionary
     def counts(self):
         blue = sum(1 for v in self.tiles.values() if v == "BLUE")
         green = sum(1 for v in self.tiles.values() if v == "GREEN")
         return blue, green
-
+    
+    #Return the majority colour or None if the color counts are equal    
     def majority(self):
         """"BLUE", "GREEN", or None if tied (or nothing seen yet)."""
         blue, green = self.counts()
@@ -121,20 +92,12 @@ class MazeMap:
             return "GREEN"
         return None
 
-    def majority_decided(self):
-        """True if the colour lead is bigger than the number of unvisited cells,
-        so no remaining tiles could change the result. The bound is loose
-        (every unvisited cell is assumed able to hold a tile), so it usually only
-        becomes true late in the exploration."""
-        blue, green = self.counts()
-        unvisited = self.cols * self.rows - len(self.visited)
-        return abs(blue - green) > unvisited
-
-    # ---------------------------------------------------------------- planning
+    # ----------------------------------------------------------------
+    #Using breadth first search over cells joined by known open edges(without walls)
     def _bfs(self, src):
-        """BFS over cells joined by known-open edges. Unvisited cells are
-        reached but not expanded, because their other edges are unknown."""
+        #Stores distance to each cell from the current cell
         dist = {src: 0}
+        #Stores the path to each cell from the current cell
         parent = {src: None}
         queue = deque([src])
         while queue:
@@ -150,6 +113,7 @@ class MazeMap:
                         queue.append(nb)
         return dist, parent
 
+    #Construct and return the path(the order of cells to traverse) from the current cell to the target cell using parent dictionary
     @staticmethod
     def _path(parent, target):
         path = []
@@ -159,15 +123,16 @@ class MazeMap:
             cell = parent[cell]
         path.reverse()
         return path
-
+    
+    #Return the direction to move towards to go from a cell to an adjacent cell
     def _direction(self, a, b):
         for d in range(4):
             if self.neighbor(a, d) == b:
                 return d
         raise ValueError(f"cells {a} and {b} are not adjacent")
 
+    #Turn the list of cells in the path into actions which are needed to traverse through them 
     def actions_for_path(self, path):
-        """Turn a list of cells (starting at the current cell) into actions."""
         actions = []
         h = self.heading
         for a, b in zip(path, path[1:]):
@@ -183,15 +148,14 @@ class MazeMap:
             h = d
         return actions
 
+    #Identifies the nearest unvisited cell that is reachable through known open edges and selects it as the next target cell
     def _pick_frontier(self):
-        """Nearest unvisited cell that is reachable through known-open edges.
-        Once the end cell is known, targets nearer to it are preferred so the
-        exploration tends to finish close to where the robot has to end up."""
         dist, parent = self._bfs(self.pos)
         candidates = [c for c in dist if c not in self.visited]
         if not candidates:
             return None
-
+        
+        #Once the end cell is known, targets nearer to it are preferred so the exploration tends to finish close to where the robot has to end up.
         def score(c):
             s = dist[c]
             if self.end_cell is not None:
@@ -201,30 +165,28 @@ class MazeMap:
         target = min(candidates, key=score)
         return self._path(parent, target)
 
+    #
     def _path_to_end(self):
         dist, parent = self._bfs(self.pos)
         if self.end_cell in dist:
             return self._path(parent, self.end_cell)
         return None
 
-    def plan_next(self, allow_early_stop=False):
-        """Decide what to do from the current (already observed) cell.
-        Returns (status, actions) -- see the module docstring.
-
-        allow_early_stop: if True, stop exploring as soon as the majority colour
-        is mathematically decided and the end cell is known."""
-        if self.end_cell is not None and allow_early_stop and self.majority_decided():
-            return self._go_to_end()
-
+    #Decides what to do next from the current (already observed) cell.
+    #Returns status, actions couple
+    def plan_next(self):
         path = self._pick_frontier()
         if path is not None:
             return "EXPLORE", self.actions_for_path(path)
 
-        # Nothing left to explore.
-        if self.end_cell is None:
-            return "NO_END", []
-        return self._go_to_end()
+        # Nothing left to explore. Going to last cell
+        if self.end_cell is not None:
+            return self._go_to_end()
 
+        #End cell is not identified after traversing the whole maze(Error situation)
+        return "NO_END", []
+
+    #Returns the status,actions couple for going to the end cell
     def _go_to_end(self):
         if self.pos == self.end_cell:
             return "ARRIVED", []
@@ -233,9 +195,9 @@ class MazeMap:
             return "NO_END", []
         return "GOTO_END", self.actions_for_path(path)
 
-    # ------------------------------------------------------------- pose update
+    # -------------------------------------------------------------
+    #Updates the stored pose of the robot after it has performed an action
     def apply(self, action):
-        """Update the stored pose after the robot has performed `action`."""
         if action == "L":
             self.heading = (self.heading - 1) % 4
         elif action == "R":

@@ -1,79 +1,54 @@
 """
-motion.py  --  place this file inside controllers/main_controller/
-
-Blocking motion primitives for cell-by-cell maze driving.  Each primitive runs
-its own robot.step() loop and returns when the move is finished, so the maze
-logic can simply do:
-
-    for a in actions:          # "L", "R", "B", "F" from MazeMap.plan_next()
-        motion.execute(a)
-        maze.apply(a)
-
-If the simulation is closed while a primitive is running, SimulationEnded is
-raised; catch it in the main controller and exit.
-
-Sensing used
-------------
-* Distance sensors: front, left, right (centring and stopping), front-diagonals
-  (squaring the robot against a wall in front of it).
-* Heading: an InertialUnit if you pass one in, otherwise dead-reckoning from the
-  wheel speeds.
-* Distance: wheel encoders (PositionSensor) if you pass them in, otherwise the
-  commanded wheel speeds are integrated.  In the simulator that is accurate
-  unless the robot is blocked; on the physical robot use real encoders.
-
-TODO before use: set WHEEL_RADIUS and AXLE_LENGTH from TwoWheelRobot.proto.
+Blocking motion primitives for cell-by-cell maze driving.
 """
 
 import math
 
-
+#Create an exception SimulationEnded to be raised if the simulation is closed while a primitive is running
 class SimulationEnded(Exception):
     pass
 
-
+# Measurement values
 # ----------------------------------------------------------------------------
-# Geometry -- READ WHEEL_RADIUS AND AXLE_LENGTH FROM TwoWheelRobot.proto
-# ----------------------------------------------------------------------------
-WHEEL_RADIUS = 0.02      # m   (placeholder)
-AXLE_LENGTH = 0.064       # m   distance between the two wheel centres (placeholder)
+WHEEL_RADIUS = 0.02      # m
+AXLE_LENGTH = 0.064      # m
 
 CELL_SIZE = 0.25         # m   wall-centre to wall-centre
 CLEAR_HALF = 0.119       # m   half of the 23.8 cm clear cell width
-FRONT_SENSOR_X = 0.04    # m   front sensor is 4 cm ahead of the robot origin (Arena.wbt)
-SIDE_SENSOR_Y = 0.03     # m   side sensors are 3 cm either side of the origin (Arena.wbt)
-RAW_PER_M = 2000.0       # lookup table: 0.5 m -> 1000
+FRONT_SENSOR_X = 0.04    # m   front sensor offset from robot origin 
+SIDE_SENSOR_Y = 0.03     # m   side sensor offset from robot origin
+RAW_PER_M = 2000.0       # distance sensor reading value per meter
 
 # Raw-reading targets for a robot centred in a cell
 SIDE_TARGET_RAW = (CLEAR_HALF - SIDE_SENSOR_Y) * RAW_PER_M      # ~178
 FRONT_STOP_RAW = (CLEAR_HALF - FRONT_SENSOR_X) * RAW_PER_M      # ~158
-WALL_RAW = 300.0         # below this a side sensor "sees a wall"
-FRONT_USE_RAW = 400.0    # below this the front wall is trusted over odometry
+WALL_RAW = 300.0         # Threshold below which a wall is identified
+FRONT_USE_RAW = 400.0    # Threshold below which the front wall is trusted over odometry
 
-# ----------------------------------------------------------------------------
-# Speeds and gains (wheel speeds in rad/s; your MAX_SPEED is 6.0)
+
+# Speeds and gains (wheel speeds in rad/s)
 # ----------------------------------------------------------------------------
 MAX_WHEEL_SPEED = 6.0
 CRUISE_WHEEL_SPEED = 4.0
 MIN_WHEEL_SPEED = 0.8
-K_APPROACH = 8.0         # 1/s : speed = K * remaining distance
-STOP_TOL = 0.002         # m   stop within 2 mm of the target
+K_APPROACH = 8.0         # Propotional gain when approaching a target position (1/s)
+STOP_TOL = 0.002         # m
 
-K_HEADING = 4.0          # (rad/s) per rad of heading error while driving
-K_LATERAL = 10.0         # rad of heading offset per metre of lateral error
+K_HEADING = 4.0          # Proportional gain when correcting heading direction (rad/s)
+K_LATERAL = 10.0         # Proportional gain for lateral error
 MAX_HEADING_OFFSET = 0.25
 
-K_TURN = 4.0             # (rad/s) per rad while turning
-MAX_TURN_RATE = 2.5      # rad/s body rate
-MIN_TURN_WHEEL = 0.8     # rad/s wheel speed floor so the turn always finishes
+K_TURN = 4.0             # Proportional gain when turning in place (rad/s)
+MAX_TURN_RATE = 2.5      # Maximum body rate when turning (rad/s)
+MIN_TURN_WHEEL = 0.8     # Minimum wheel turning rate when turning (rad/s)
 TURN_TOL = 0.01          # rad (~0.6 deg)
 
-K_SQUARE = 18.0          # (rad/s) per metre of rf-lf difference
+K_SQUARE = 18.0          # Proprtional gain when squaring against a front wall (rad/s)
 SQUARE_TOL_RAW = 6.0
-SQUARE_MAX_DIFF_RAW = 120.0
-MAX_SQUARE_CHANGE = 0.14     # rad (~8 deg): larger corrections are rejected
+SQUARE_MAX_DIFF_RAW = 120.0 # Error value above which squaring is neglected (possible error case)
+MAX_SQUARE_CHANGE = 0.14     # rad (~8 deg): Correction value above which the squaring is neglected
 
-# Entry: lateral PD only (heading is not known yet)
+# Entry: lateral PD
 ENTRY_KP = 60.0
 ENTRY_KD = 30.0
 
@@ -81,16 +56,15 @@ ENTRY_KD = 30.0
 def clamp(v, lo, hi):
     return max(lo, min(hi, v))
 
-
+# Wrap an angle to (-pi, pi]
 def wrap(a):
-    """Wrap an angle to (-pi, pi]."""
     return (a + math.pi) % (2.0 * math.pi) - math.pi
 
 
 class Motion:
     def __init__(self, robot, timestep, left_motor, right_motor,
                  front, right, left, right_front, left_front,
-                 imu=None, left_encoder=None, right_encoder=None):
+                 imu, left_encoder, right_encoder):
         self.robot = robot
         self.timestep = timestep
         self.dt = timestep / 1000.0
@@ -102,21 +76,18 @@ class Motion:
         self.left_encoder = left_encoder
         self.right_encoder = right_encoder
 
-        self._cmd_l = 0.0
-        self._cmd_r = 0.0
-        self.phi_l = 0.0 if left_encoder is None else left_encoder.getValue()
-        self.phi_r = 0.0 if right_encoder is None else right_encoder.getValue()
-        self.yaw = imu.getRollPitchYaw()[2] if imu is not None else 0.0
+        self.phi_l = left_encoder.getValue()
+        self.phi_r = right_encoder.getValue()
+        self.yaw = imu.getRollPitchYaw()[2]
 
-        # heading reference: target yaw for heading index h is ref_yaw - h*pi/2
         self.ref_yaw = self.yaw
         self.heading_idx = 0          # 0 = NORTH, 1 = EAST, 2 = SOUTH, 3 = WEST
 
         self.read()
 
-    # ------------------------------------------------------------------ basics
+    # ------------------------------------------------------------------
+    # Reading latest raw sensor values
     def read(self):
-        """Latest raw sensor values (they refresh every robot.step)."""
         self.f = self.s_f.getValue()
         self.r = self.s_r.getValue()
         self.l = self.s_l.getValue()
@@ -129,42 +100,36 @@ class Motion:
     def _set_wheels(self, left, right):
         left = clamp(left, -MAX_WHEEL_SPEED, MAX_WHEEL_SPEED)
         right = clamp(right, -MAX_WHEEL_SPEED, MAX_WHEEL_SPEED)
-        self._cmd_l, self._cmd_r = left, right
         self.left_motor.setVelocity(left)
         self.right_motor.setVelocity(right)
 
+    # Update wheel encoder values, yaw value and sensor readings and check if the simulation has been ended
     def _step(self):
         if self.robot.step(self.timestep) == -1:
             raise SimulationEnded()
-        old_l, old_r = self.phi_l, self.phi_r
-        if self.left_encoder is not None and self.right_encoder is not None:
-            self.phi_l = self.left_encoder.getValue()
-            self.phi_r = self.right_encoder.getValue()
-        else:
-            self.phi_l += self._cmd_l * self.dt
-            self.phi_r += self._cmd_r * self.dt
-        if self.imu is not None:
-            self.yaw = self.imu.getRollPitchYaw()[2]
-        else:
-            self.yaw += WHEEL_RADIUS * ((self.phi_r - old_r) - (self.phi_l - old_l)) / AXLE_LENGTH
+        self.phi_l = self.left_encoder.getValue()
+        self.phi_r = self.right_encoder.getValue()
+        self.yaw = self.imu.getRollPitchYaw()[2]
         self.read()
 
     def stop(self):
         self._set_wheels(0.0, 0.0)
         self._step()
 
+    #Returns the wheel speed that should be used to rotate the body at the given body rate
+    # Body rate -> counter-clockwise = positive 
+    # Wheel speed should be added to the right wheel (and subtract from the left)
     def _body_rate_to_diff(self, body_rate):
-        """Wheel speed to add to the right wheel (and subtract from the left)
-        to rotate the body at `body_rate` rad/s (positive = counter-clockwise)."""
         return body_rate * AXLE_LENGTH / (2.0 * WHEEL_RADIUS)
 
+    #Returns the target yaw from the target heading index(related to compass directions)
     def _target_yaw(self):
         return self.ref_yaw - self.heading_idx * (math.pi / 2.0)
 
-    # --------------------------------------------------------------- lateral error
+    # ---------------------------------------------------------------
+    # Calculates the lateral error (sideway displacement of the robot from centerline)
+    # left displacement -> positive
     def _lateral_error(self):
-        """Metres the robot is displaced to the LEFT of the corridor centre
-        (negative = displaced right), or None if no side wall is visible."""
         left_wall = self.l < WALL_RAW
         right_wall = self.r < WALL_RAW
         if left_wall and right_wall:
@@ -175,13 +140,9 @@ class Motion:
             return (self.r - SIDE_TARGET_RAW) / RAW_PER_M
         return None
 
-    # ----------------------------------------------------------------- primitives
+    # -----------------------------------------------------------------
+    #Motion primitive for driving forward one cell
     def drive_cell(self, square=True):
-        """Drive forward one cell, staying centred between the walls.
-
-        The distance comes from odometry, except that once the wall at the far
-        end of the target cell is in range the front sensor is used instead, so
-        errors do not build up from cell to cell."""
         start = self.distance()
         target_yaw = self._target_yaw()
         max_travel = CELL_SIZE * 1.4
@@ -189,6 +150,8 @@ class Motion:
         while True:
             travelled = self.distance() - start
             remaining = CELL_SIZE - travelled
+            # If there is a front wall in the arriving cell, 
+            # front sensor value is used instead of odometry to calculate the position
             if self.f < FRONT_USE_RAW:
                 remaining = (self.f - FRONT_STOP_RAW) / RAW_PER_M
             if remaining <= STOP_TOL or travelled > max_travel:
@@ -202,17 +165,20 @@ class Motion:
             if lat is not None:
                 offset = clamp(-K_LATERAL * lat, -MAX_HEADING_OFFSET, MAX_HEADING_OFFSET)
             body_rate = K_HEADING * wrap(target_yaw + offset - self.yaw)
+            # Speed difference which should be applied to wheels for the given body rate
             diff = self._body_rate_to_diff(body_rate)
 
             self._set_wheels(wheel - diff, wheel + diff)
             self._step()
 
         self.stop()
+
+        #After arriving to the new cell, square the robot to the front wall to correct its heading(If there are any errors)
         if square:
             self.square_to_front_wall()
 
+    #Rotate the robot to a given target yaw
     def _rotate_to(self, target):
-        """Rotate in place until the yaw equals `target` (absolute, radians)."""
         settled = 0
         for _ in range(int(8.0 / self.dt)):          # 8 s safety limit
             err = wrap(target - self.yaw)
@@ -230,8 +196,8 @@ class Motion:
             self._step()
         self.stop()
 
+    #Converts the given action to an absolute heading and turns the robot to that heading
     def turn(self, action):
-        """Turn 'L' (90 left), 'R' (90 right) or 'B' (180) to an absolute heading."""
         if action == "L":
             self.heading_idx = (self.heading_idx - 1) % 4
         elif action == "R":
@@ -242,15 +208,8 @@ class Motion:
             raise ValueError(action)
         self._rotate_to(self._target_yaw())
 
+    # Make the robot square with the front wall and updates the reference yaw(to remove heading drift)
     def square_to_front_wall(self):
-        """If a flat wall is directly ahead, rotate until both front-diagonal
-        sensors read the same.  That means the robot is square to the wall, so
-        the current yaw becomes the new reference (this removes heading drift).
-
-        The diagonal rays only clear the side walls by about 1 cm, so this is
-        only trusted when the robot is laterally centred between two walls, and
-        it is abandoned (heading restored) if it would change the reference by
-        more than ~8 degrees.  Returns True if it squared up."""
         centred = (self.l < WALL_RAW and self.r < WALL_RAW
                    and abs(self.l - self.r) < 30.0)
         if not (centred and self.f < 250.0 and self.rf < 450.0 and self.lf < 450.0
@@ -270,7 +229,6 @@ class Motion:
                     break
             else:
                 settled = 0
-            # rf < lf  ->  robot is rotated counter-clockwise  ->  rotate clockwise
             body_rate = clamp(K_SQUARE * diff_raw / RAW_PER_M, -1.0, 1.0)
             diff = self._body_rate_to_diff(body_rate)
             if abs(diff) < 0.3:
@@ -285,27 +243,14 @@ class Motion:
         self.ref_yaw = new_ref
         return True
 
+    #Handles the movement of the robot when first entering the maze
     def enter_maze(self, camera_forward_offset=0.05, heading_idx=0, north_yaw=None):
-        """Call right after the camera first sees the dark maze floor.
-
-        Drives forward (centring on the side walls) until the robot centre is
-        in the middle of the first cell, then fixes the heading reference.
-
-        north_yaw: the InertialUnit yaw (radians) at which the robot points
-            along the maze's NORTH axis (the entrance corridor direction).  The
-            arena is the same locked node in the evaluation, so you can read this
-            once from the simulator.  If given (needs an InertialUnit) the robot
-            first rotates to that heading, which makes the reference exact.
-            If None, the reference is whatever heading the robot has after
-            driving along the entrance walls (slightly less accurate).
-
-        The distance assumes the maze floor starts at the cell boundary and the
-        camera is `camera_forward_offset` ahead of the robot centre -- check this
-        in the simulator and adjust."""
         self.heading_idx = heading_idx % 4
-        advance = CELL_SIZE / 2.0 - camera_forward_offset
+        #Set the target position to first cell's middle position
+        advance = CELL_SIZE / 2.0 + camera_forward_offset
         start = self.distance()
 
+        #Getting the reference yaw directly if north yaw value is given
         if north_yaw is not None:
             self.ref_yaw = north_yaw + self.heading_idx * (math.pi / 2.0)
             self._rotate_to(self._target_yaw())
@@ -321,6 +266,7 @@ class Motion:
             self.stop()
             return
 
+        #Getting the reference yaw value after correcting the robot with PD controls
         prev_lat = None
         while self.distance() - start < advance:
             lat = self._lateral_error()
@@ -336,8 +282,8 @@ class Motion:
         self.ref_yaw = self.yaw + self.heading_idx * (math.pi / 2.0)
         self.square_to_front_wall()
 
+    # Run one action from MazeMap ('L', 'R', 'B' or 'F')
     def execute(self, action):
-        """Run one action from MazeMap: 'L', 'R', 'B' or 'F'."""
         if action == "F":
             self.drive_cell()
         else:
