@@ -4,15 +4,14 @@ Section 1 (obstacle field) navigator:  odometry -> occupancy grid -> A* -> pure 
 
 import math
 import heapq
-
+import time
 # Arena geometry (Arena.proto)
 # ----------------------------------------------------------------------------
 FIELD_W = 2.44
 FIELD_H = 1.22
-WALL_IN = 0.006                  # boundary walls thickness inside the field
+WALL_IN = 0.006                  # inner face of the 1.2 cm boundary walls is 6 mm inside the field edge
 GATE_X0, GATE_X1 = 0.101, 0.339  # clear opening in the top wall
 GATE_CX = 0.22                   # centre of the opening
-GOAL_Y = 1.03                    # pre-gate waypoint in y direction
 NORTH_YAW = math.pi / 2.0        # IMU yaw when the robot points along the maze's NORTH axis
 START_XY = (2.33, 0.15)          # robot origin at the start (start zone centre area)
 
@@ -33,6 +32,11 @@ SENSORS = {
     "lf": (0.04, 0.03, math.pi / 4),
 }
 
+ZONE = 0.25         #Width of the starting zone
+RIGHT_WALL_X = FIELD_W - WALL_IN    #X coordinate of the right wall near the starting zone
+BOTTOM_WALL_Y = WALL_IN             #Y coordinate of the bottom wall near the starting zone
+F_AHEAD = SENSORS["f"][0] - AXLE_X      # front sensor is 0.03 m ahead of the axle
+
 # Tuning
 # ----------------------------------------------------------------------------
 CRUISE_WHEEL = 5.0       #rad/s wheel speed on open ground
@@ -49,9 +53,9 @@ OCC_ON, OCC_OFF = 1.0, 0.5 #Threshold for considering a cell occupied or free
 MAX_FREE_RANGE = 0.40    #Considered range of the distance sensor ray when there is no hit
 
 LOOKAHEAD = 0.10         #Lookahead value for the pure pursuit algorithm
-K_W = 3.0                #
+K_W = 3.0                #Gain from heading error to turn rate in pure pursuit
 W_MAX = 2.5
-TURN_IN, TURN_OUT = 0.75, 0.35 #Threholds for toggling on an inplace turn and toggling off it 
+TURN_IN, TURN_OUT = 0.75, 0.35 #Thresholds for toggling on an inplace turn and toggling off it 
 
 WALL_SNAP_TOL = 0.03     
 WALL_SNAP_ALPHA = 0.08
@@ -79,9 +83,9 @@ def _offsets(radius):
                 out.append((dx, dy, d))
     return out
 
-#Stores the grid cells fall into the hard radius inflation area
+#Identifies the grid cells fall into the hard radius inflation area
 HARD_OFFS = [(dx, dy) for dx, dy, d in _offsets(HARD_R)]
-#Stores the grid cells fall into the soft radius inflation area with a penalty value inversely proportional to thir distance to origin
+#Identifies the grid cells fall into the soft radius inflation area
 SOFT_OFFS = [(dx, dy, int(100.0 * (1.0 - d / SOFT_R) ** 2)) for dx, dy, d in _offsets(SOFT_R)]
 #Stores all possible 8 directions that can be used to travel between cells with the physical travel distance needed
 DIRS = [(1, 0, RES), (-1, 0, RES), (0, 1, RES), (0, -1, RES),
@@ -121,11 +125,17 @@ class ObstacleNavigator:
                 cx, cy = (ix + 0.5) * RES, (iy + 0.5) * RES
                 if abs(cx - GATE_CX) <= 0.045 and 1.00 <= cy <= 1.06:
                     self.goal_set.add(iy * NX + ix)
-        #Store the coordinates of the center of the gate entrance
+        #Centre of the goal strip in grid units
         self.goal_c = (GATE_CX / RES - 0.5, 1.025 / RES - 0.5)
 
-        # planning / following
-        self.state = "PLAN"
+        self.state = "LOCALISE"
+        #Stores the current phase of the localise state (0=find x coordinate, 1=find y coordinate)
+        self._loc_phase = 0
+        #Stores the front sensor readings for each phase
+        self._loc_samples = []
+        #Stores the calculated x,y coordinates of the axle center
+        self._loc_ax = None
+
         self.pts = []
         self.seg = 0
         self.seg_cells = []
@@ -148,7 +158,7 @@ class ObstacleNavigator:
 
     # ------------------------------------------------------------------ map
 
-    #Identifies the cell coordinate form the given coordinated
+    #Identifies the grid cell coordinates from the given coordinates
     def _cell(self, x, y):
         return int(x / RES), int(y / RES)
 
@@ -238,6 +248,38 @@ class ObstacleNavigator:
                             self._set_occ(i, True)
 
     # ------------------------------------------------------------- odometry
+    #The function related to 'localise' state
+    #Find the exact x,y global coordinates of the axle center
+    def _step_localise(self):
+        target = 0.0 if self._loc_phase == 0 else -math.pi / 2.0   # face +x(right wall), then -y(bottom wall)
+        e = wrap(target - self.th)
+        if abs(e) > 0.04:
+            self._loc_samples = []
+            return 0.0, math.copysign(max(0.6, min(2.0, 3.0 * abs(e))), e)
+        self._loc_samples.append(self.d["f"])
+        if len(self._loc_samples) < 12:
+            return 0.0, 0.0
+        t = sorted(self._loc_samples)[6]
+        self._loc_samples = []
+        hit = t < RAW_MAX / RAW_PER_M - 0.01
+        if self._loc_phase == 0:
+            ax = RIGHT_WALL_X - (F_AHEAD + t) * math.cos(self.th)
+            ok = hit and FIELD_W - ZONE - 0.03 <= ax <= RIGHT_WALL_X
+            self._loc_ax = ax if ok else self.ax          #fall back to the old estimate
+            self._loc_phase = 1
+            return 0.0, 0.0
+        ay = BOTTOM_WALL_Y - (F_AHEAD + t) * math.sin(self.th)
+        ok = hit and BOTTOM_WALL_Y <= ay <= ZONE + 0.03
+        if ok:
+            self.ay = ay
+        self.ax = self._loc_ax
+        self.x = self.ax - AXLE_X * math.cos(self.th)
+        self.y = self.ay - AXLE_X * math.sin(self.th)
+        self._prog_ref = (self.x, self.y, self.th)
+        self._prog_t = self.t
+        self.state = "PLAN"
+        return 0.0, 0.0
+
     #Updates the x,y coordinates and heading of the robot
     def _odometry(self, phi_l, phi_r, yaw):
         if self._phi is None:
@@ -402,7 +444,6 @@ class ObstacleNavigator:
 
     #Calculates the smoothed path using A* and smooth functions and straight segments between waypoints
     def _replan(self):
-        import time
         t0 = time.perf_counter()
         cells = None
         for strict in (True, False):
@@ -441,7 +482,7 @@ class ObstacleNavigator:
         return False
 
     # ------------------------------------------------------------- following
-    #Implements the pure pursuit path tracking algorithm
+    #Picks the lookahead target for the pure pursuit path tracking algorithm
     def _lookahead(self):
         pts = self.pts
         px, py = self.x, self.y
@@ -509,13 +550,13 @@ class ObstacleNavigator:
                 w += 6.0 * (0.055 - dr) + (20.0 * (0.04 - dr) if dr < 0.04 else 0.0)
         return v, w
 
-    #Identifies if the robot has reached near the transition gate
+    #Identifies if the robot has reached the region just below transition gate
     def _in_goal_box(self):
         return abs(self.x - GATE_CX) < 0.06 and 0.99 < self.y < 1.12
 
     # ----------------------------------------------------------- state steps
     #The function related to 'follow' state
-    #Make the robot follow the planned path while initializing scans whenever the path becomes blocked
+    #Make the robot follow the planned path (Implements the pure pursuit path tracking algorithm)
     def _step_follow(self):
         if self._in_goal_box():
             self.state, self._stable = "ALIGN", 0
@@ -625,18 +666,20 @@ class ObstacleNavigator:
 
     #The master heartbeat function
     def update(self, f, r, rf, l, lf, phi_l, phi_r, yaw):
-        """Call once per simulation step. Returns (left_wheel, right_wheel) rad/s."""
         if any(math.isnan(v) for v in (phi_l, phi_r, yaw)):
             return 0.0, 0.0
         self.t += self.dt
         self._odometry(phi_l, phi_r, yaw)
         raws = (("f", f), ("r", r), ("rf", rf), ("l", l), ("lf", lf))
-        self._wall_correct(raws)
-        self._map_update(raws)
+        if self.state != "LOCALISE":
+            self._wall_correct(raws)
+            self._map_update(raws)
         for k, raw in raws:
             self.d[k] = raw / RAW_PER_M
-
-        if self.state == "PLAN":
+            
+        if self.state == "LOCALISE":
+            v, w = self._step_localise()
+        elif self.state == "PLAN":
             if self._replan():
                 self.state = "FOLLOW"
                 self._prog_ref = (self.x, self.y, self.th)

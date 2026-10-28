@@ -97,7 +97,7 @@ class MazeMap:
     def _bfs(self, src):
         #Stores distance to each cell from the current cell
         dist = {src: 0}
-        #Stores the path to each cell from the current cell
+        #Stores each cell's predecessor
         parent = {src: None}
         queue = deque([src])
         while queue:
@@ -165,7 +165,6 @@ class MazeMap:
         target = min(candidates, key=score)
         return self._path(parent, target)
 
-    #
     def _path_to_end(self):
         dist, parent = self._bfs(self.pos)
         if self.end_cell in dist:

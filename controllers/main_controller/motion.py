@@ -29,9 +29,9 @@ FRONT_USE_RAW = 400.0    # Threshold below which the front wall is trusted over 
 # Speeds and gains (wheel speeds in rad/s)
 # ----------------------------------------------------------------------------
 MAX_WHEEL_SPEED = 6.0
-CRUISE_WHEEL_SPEED = 4.0
+CRUISE_WHEEL_SPEED = 5
 MIN_WHEEL_SPEED = 0.8
-K_APPROACH = 8.0         # Propotional gain when approaching a target position (1/s)
+K_APPROACH = 8.0         # Proportional gain when approaching a target position (1/s)
 STOP_TOL = 0.002         # m
 
 K_HEADING = 4.0          # Proportional gain when correcting heading direction (rad/s)
@@ -43,7 +43,7 @@ MAX_TURN_RATE = 2.5      # Maximum body rate when turning (rad/s)
 MIN_TURN_WHEEL = 0.8     # Minimum wheel turning rate when turning (rad/s)
 TURN_TOL = 0.01          # rad (~0.6 deg)
 
-K_SQUARE = 18.0          # Proprtional gain when squaring against a front wall (rad/s)
+K_SQUARE = 18.0          # Proportional gain when squaring against a front wall (rad/s)
 SQUARE_TOL_RAW = 6.0
 SQUARE_MAX_DIFF_RAW = 120.0 # Error value above which squaring is neglected (possible error case)
 MAX_SQUARE_CHANGE = 0.14     # rad (~8 deg): Correction value above which the squaring is neglected

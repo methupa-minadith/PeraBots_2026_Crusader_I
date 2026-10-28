@@ -86,6 +86,8 @@ last_floor = None
 maze = None
 motion = None
 
+end_shown = False
+
 def clamp(v, lo, hi):
     return max(lo, min(hi, v))
 
@@ -153,13 +155,6 @@ def show_majority():
     led_green.set(1 if colour == "GREEN" else 0)
     #A tie leaves both LEDs off.
 
-def end_cell_detected():
-    return False
-
-#Converts the raw lookupTable value to centimeters
-def get_distance_cm(sensor_value):
-    return sensor_value / 20.0
-
 robot.step(timestep)
 print(f"start yaw = {imu.getRollPitchYaw()[2]:.3f} rad (expected about +-3.14 when facing -x)")
 
@@ -217,6 +212,8 @@ try:
 
         elif current_state == STATE_END_CELL:
             stop_motors()
-            show_majority()
+            if not end_shown:
+                show_majority()
+                end_shown = True
 except SimulationEnded:
     pass

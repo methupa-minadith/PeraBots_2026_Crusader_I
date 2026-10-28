@@ -12,7 +12,128 @@ PROTO TwoWheelRobot [
   field SFString   controller     "<none>"
   field MFString   controllerArgs []
   field SFColor    bodyColor      0.15 0.15 0.6
-  field MFNode     extensionSlot  []
+  field MFNode     extensionSlot  [
+    InertialUnit {
+      name "imu"
+    }
+    Camera {
+      translation 0 0 0.025
+      rotation 0.5773489358556708 0.5773509358554485 -0.5773509358554485 2.0944
+      children [
+        Shape {
+          geometry Box {
+            size 0.01 0.01 0.01
+          }
+        }
+      ]
+    }
+    DistanceSensor {
+      translation 0.04 1.92174e-06 0.04
+      rotation 0.9999999999961711 2.39744999999082e-09 2.767309999989404e-06 1.5707
+      children [
+        Shape {
+          appearance PBRAppearance {
+            baseColor 0.266667 0.321569 0.407843
+            roughness 0.5
+          }
+          geometry Capsule {
+            height 0.008
+            radius 0.005
+          }
+        }
+      ]
+      name "distance_sensor_1"
+      lookupTable [
+        0 0 0
+        0.5 1000 0
+      ]
+    }
+    DistanceSensor {
+      translation 0.02 -0.0299981 0.045
+      rotation 0.5773519358536053 -0.5773509358537164 0.5773479358540498 -2.094395307179586
+      children [
+        Shape {
+          appearance PBRAppearance {
+            baseColor 0.266667 0.321569 0.407843
+            roughness 0.5
+          }
+          geometry Capsule {
+            height 0.008
+            radius 0.005
+          }
+        }
+      ]
+      name "distance_sensor_2"
+      lookupTable [
+        0 0 0
+        0.5 1000 0
+      ]
+    }
+    DistanceSensor {
+      translation 0.04 -0.03 0.045
+      rotation 0.8628568705158248 -0.35740794636575923 0.35740394636635947 -1.7177753071795863
+      children [
+        Shape {
+          appearance PBRAppearance {
+            baseColor 0.266667 0.321569 0.407843
+            roughness 0.5
+          }
+          geometry Capsule {
+            height 0.008
+            radius 0.005
+          }
+        }
+      ]
+      name "distance_sensor_3"
+      lookupTable [
+        0 0 0
+        0.5 1000 0
+      ]
+    }
+    DistanceSensor {
+      translation 0.0200001 0.0299981 0.045
+      rotation 0.5773509358554485 0.5773509358554485 0.5773489358556708 2.0944
+      children [
+        Shape {
+          appearance PBRAppearance {
+            baseColor 0.266667 0.321569 0.407843
+            roughness 0.5
+          }
+          geometry Capsule {
+            height 0.008
+            radius 0.005
+          }
+        }
+      ]
+      name "distance_sensor_4"
+      lookupTable [
+        0 0 0
+        0.5 1000 0
+      ]
+    }
+    DistanceSensor {
+      translation 0.0400001 0.0299981 0.0449998
+      rotation -0.8628559982561681 -0.35740899927767644 -0.35740499927768454 -1.7177753071795863
+      children [
+        Shape {
+          appearance PBRAppearance {
+            baseColor 0.266667 0.321569 0.407843
+            roughness 0.5
+          }
+          geometry Capsule {
+            height 0.008
+            radius 0.005
+          }
+        }
+      ]
+      name "distance_sensor_5"
+      lookupTable [
+        0 0 0
+        0.5 1000 0
+      ]
+    }
+  
+  ]
 ] {
   Robot {
     translation IS translation
