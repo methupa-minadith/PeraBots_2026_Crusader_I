@@ -9,10 +9,10 @@ Autonomous embedded firmware and hardware documentation for **Crusader - I**, bu
 
 > **Related Repository:** Looking for the Phase 1 simulation & algorithm development? See **[PeraBots 2026 — Phase 1 (Simulation)](https://github.com/methupa-minadith/PeraBots_2026_Phase_01)**
 
- Optional: Add photos/GIFs of Crusader - I in docs/images/ and uncomment below
+
 <p align="center">
-  <img src="docs/images/crusader_robot.jpg" alt="Crusader - I Robot" width="48%" />
-  <img src="docs/images/arena_run.jpg" alt="Crusader - I on Arena" width="48%" />
+  <img src="docs/images/crusader_robot_front.jpg" alt="Crusader - I Robot" width="48%" />
+  <img src="docs/images/crusader_robot_side.jpg" alt="Crusader - I on Arena" width="48%" />
 </p>
 
 
