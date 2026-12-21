@@ -3,9 +3,10 @@
 ![Team](https://img.shields.io/badge/Team-Blitzkrieg-1F6FEB?style=flat-square)
 ![Phase 1](https://img.shields.io/badge/Phase%201-Python%20Simulation-3776AB?style=flat-square&logo=python&logoColor=white)
 ![Phase 2](https://img.shields.io/badge/Phase%202-ESP32--S3%20C%2B%2B20-007ACC?style=flat-square&logo=espressif&logoColor=white)
+![CAD](https://img.shields.io/badge/CAD-3D%20Print%20%26%20Laser%20Cut-E34F26?style=flat-square)
 ![Event](https://img.shields.io/badge/Competition-PeraBots%202026%20Final-2EA043?style=flat-square)
 
-Complete software and hardware repository for **Crusader - I**, an autonomous mobile robot engineered by **Team Blitzkrieg** for the **PeraBots 2026 University Category** robotics competition — spanning both **Phase 1 (Simulation)** and **Phase 2 (Physical Robot & Embedded Firmware)**.
+Complete software, electronics, and mechanical CAD repository for **Crusader - I**, an autonomous mobile robot engineered by **Team Blitzkrieg** for the **PeraBots 2026 University Category** robotics competition — spanning **Phase 1 (Simulation)**, **Phase 2 (Physical Robot & Embedded Firmware)**, and **custom 3D-print / laser-cut CAD designs**.
 
 <!-- Optional: Drag & drop a photo of Crusader - I or a side-by-side Simulation vs. Real Robot visual here -->
 
@@ -17,6 +18,7 @@ Complete software and hardware repository for **Crusader - I**, an autonomous mo
 | :--- | :--- | :--- | :--- |
 | **[`phase1/`](./phase1)** | **Phase 1 — Simulation Round** | Python | Autonomous navigation, occupancy-grid A\* + Pure Pursuit, `9 × 4` maze exploration & BFS solver, and Section 3 board strategy validated in simulation |
 | **[`phase2/`](./phase2)** | **Phase 2 — Physical Final** | C++20 / PlatformIO / ESP32-S3 | Full embedded firmware, custom hardware architecture, sensor fusion, 2-DOF gripper control, NVS calibration, and wireless Web Serial + OTA console |
+| **[`cad/`](./cad)** | **Mechanical CAD Files** | STL / DXF / STEP | Custom 3D-printed 2-DOF gripper linkage & sensor/motor mounts, plus laser-cut acrylic chassis decks engineered to fit inside the `200 × 200 × 200 mm` envelope |
 
 ---
 
@@ -65,11 +67,21 @@ For full pinouts, build/flash instructions, calibration workflows, and engineeri
 
 ---
 
+## Mechanical Design & CAD (`cad/`)
+
+All custom structural and manipulation parts for **Crusader - I** are included under [`cad/`](./cad):
+
+- **`cad/3d_print/`** — Ready-to-slice `.stl` / `.3mf` parts (geared parallel four-bar gripper linkage, dropped rubber-padded jaws, servo mounts, ToF & sensor brackets).
+- **`cad/laser_cut/`** — `.dxf` / `.svg` 2D cutting profiles (4 mm acrylic chassis decks and structural plates).
+- **`cad/step/`** *(optional)* — Universal `.step` files for editing or inspecting the full assembly in Fusion 360, SolidWorks, Onshape, or FreeCAD.
+
+---
+
 ## Quick Links
 
 - **[Phase 1 — Simulation Code & Docs](./phase1)**
 - **[Phase 2 — Hardware Specs, Firmware Architecture & Build Guide](./phase2/README.md)**
-- **[Phase 2 — Bench Bring-Up & Calibration Checklist](./phase2/BENCH_TEST.md)**
+- **[Mechanical CAD — 3D Print & Laser-Cut Files](./cad)**
 
 ---
 
