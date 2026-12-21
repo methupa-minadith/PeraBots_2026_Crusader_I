@@ -7,14 +7,14 @@
 
 Autonomous embedded firmware and hardware documentation for **Crusader - I**, built by **Team Blitzkrieg** for the **PeraBots 2026 University Category Final** (Phase 2 — Physical Arena).
 
-> **Related Repository:** Looking for the Phase 1 simulation & algorithm development? See **[PeraBots 2026 — Phase 1 (Simulation)](https://github.com/methupa-minadith/PeraBots_2026_Phase_01)** *(update link if your Phase 1 repo name differs)*.
+> **Related Repository:** Looking for the Phase 1 simulation & algorithm development? See **[PeraBots 2026 — Phase 1 (Simulation)](https://github.com/methupa-minadith/PeraBots_2026_Phase_01)**
 
-<!-- Optional: Add photos/GIFs of Crusader - I in docs/images/ and uncomment below
+ Optional: Add photos/GIFs of Crusader - I in docs/images/ and uncomment below
 <p align="center">
   <img src="docs/images/crusader_robot.jpg" alt="Crusader - I Robot" width="48%" />
   <img src="docs/images/arena_run.jpg" alt="Crusader - I on Arena" width="48%" />
 </p>
--->
+
 
 ---
 
