@@ -14,7 +14,7 @@ Complete software, electronics, and mechanical CAD repository for **Crusader - I
   <img src="images/crusader_cad.png" alt="Crusader - I SolidWorks CAD / Simulation" width="48%" />
 </p>
 <p align="center">
-  <em>Left: Crusader - I (Physical Build) &nbsp;|&nbsp; Right: SolidWorks CAD / Webots Simulation</em>
+  <em>Left: Crusader - I (Physical Build) &nbsp;|&nbsp; Right: SolidWorks CAD</em>
 </p>
 
 ---
