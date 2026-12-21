@@ -8,7 +8,14 @@
 
 Complete software, electronics, and mechanical CAD repository for **Crusader - I**, an autonomous mobile robot engineered by **Team Blitzkrieg** for the **PeraBots 2026 University Category** robotics competition — spanning **Phase 1 (Simulation)**, **Phase 2 (Physical Robot & Embedded Firmware)**, and **custom 3D-print / laser-cut CAD designs**.
 
-<!-- Optional: Drag & drop a photo of Crusader - I or a side-by-side Simulation vs. Real Robot visual here -->
+<p align="center">
+  <img src="images/crusader_robot.jpg" alt="Crusader - I Physical Robot" width="48%" />
+  &nbsp;
+  <img src="images/crusader_cad.png" alt="Crusader - I SolidWorks CAD / Simulation" width="48%" />
+</p>
+<p align="center">
+  <em>Left: Crusader - I (Physical Build) &nbsp;|&nbsp; Right: SolidWorks CAD / Webots Simulation</em>
+</p>
 
 ---
 
@@ -81,6 +88,7 @@ All custom structural and manipulation parts for **Crusader - I** are included u
 
 - **[Phase 1 — Simulation Code & Docs](./phase1)**
 - **[Phase 2 — Hardware Specs, Firmware Architecture & Build Guide](./phase2/README.md)**
+- **[Phase 2 — Bench Bring-Up & Calibration Checklist](./phase2/BENCH_TEST.md)**
 - **[Mechanical CAD — 3D Print & Laser-Cut Files](./cad)**
 
 ---
