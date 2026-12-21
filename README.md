@@ -11,8 +11,8 @@ Autonomous embedded firmware and hardware documentation for **Crusader - I**, bu
 
 
 <p align="center">
-  <img src="docs/images/crusader_robot_front.jpg" alt="Crusader - I Robot" width="48%" />
-  <img src="docs/images/crusader_robot_side.jpg" alt="Crusader - I on Arena" width="48%" />
+  <img src="docs/images/crusader_robot_front.jpg" alt="Crusader - I Robot front" width="48%" />
+  <img src="docs/images/crusader_robot_side.jpg" alt="Crusader - I Robot side" width="48%" />
 </p>
 
 
